@@ -80,7 +80,7 @@ async function show($: EngineInterface): Promise<string> {
 }
 
 /** Asks for the backdrop to be drawn again, from the figures as they are now. */
-async function redraw($: EngineInterface, isWorking: boolean, lastTurn?: { seconds: number; tools: number }): Promise<void> {
+async function redraw($: EngineInterface, isWorking: boolean, lastTurn?: { seconds: number | undefined; tools: number }): Promise<void> {
   const { value: was } = await $.state.get(STAGE)
   const { value: figures = NO_FIGURES } = await $.state.get(GAUGES)
   const { value: activity } = await $.state.get(ACTIVITY)
@@ -92,7 +92,7 @@ async function redraw($: EngineInterface, isWorking: boolean, lastTurn?: { secon
   latest = {
     at: now,
     isWorking,
-    lastTurnSeconds: lastTurn?.seconds ?? was?.lastTurnSeconds ?? 0,
+    lastTurnSeconds: lastTurn?.seconds ?? sane(was?.lastTurnSeconds),
     lastTurnTools: lastTurn?.tools ?? was?.lastTurnTools ?? 0,
     turnSeconds: isWorking && activity ? Math.max(0, (now - activity.startedAt) / 1000) : 0,
     seed: was?.seed || Math.floor(now % 100_000) + 1,
@@ -102,6 +102,19 @@ async function redraw($: EngineInterface, isWorking: boolean, lastTurn?: { secon
   }
   await $.state.set(STAGE, latest)
   $.ui.invalidate('ui.render')
+}
+
+/**
+ * How long a turn ran, or undefined when its start was never seen: a mod turned on in the middle of a turn gets
+ * the end of that turn but not its start, and counting from 0 would show the time since 1970.
+ */
+function secondsSince(startedAt: number, now: number): number | undefined {
+  return startedAt > 0 ? Math.max(0, Math.round((now - startedAt) / 1000)) : undefined
+}
+
+/** A kept turn time, dropping the since-1970 ones that version 1.2.0 could leave in a session's state. */
+function sane(seconds = 0): number {
+  return seconds < 1_000_000_000 ? seconds : 0
 }
 
 /** Seconds since local midnight, for the backdrop's clock hands. */
@@ -162,11 +175,12 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const now = await $.clock.now()
       const was = await read($, watch)
+      const seconds = secondsSince(was.startedAt, now)
 
       await update($, watch, () => ({ phase: 'idle', startedAt: 0, toolCalls: was.toolCalls }))
-      await update($, tally, old => ({ turns: old.turns + 1, lastTurnSeconds: Math.round((now - was.startedAt) / 1000) }))
+      await update($, tally, old => ({ turns: old.turns + 1, lastTurnSeconds: seconds ?? sane(old.lastTurnSeconds) }))
       await readGauges($)
-      await redraw($, false, { seconds: Math.round((now - was.startedAt) / 1000), tools: was.toolCalls })
+      await redraw($, false, { seconds, tools: was.toolCalls })
     }
 
     return next(e)

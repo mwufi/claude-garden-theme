@@ -1,6 +1,6 @@
 {
   "name": "garden-theme",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Garden theme: a light paper theme for the Claude desktop app. Cream paper behind the chat, four hand-drawn animated dials with live session figures, and a pencil garden with a tree that grows as the session goes on.",
   "types": "./types/index.d.ts",
   "author": {
